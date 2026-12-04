@@ -30,6 +30,7 @@ RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
         bash \
         bind-utils \
+        bubblewrap \
         bzip2 \
         ca-certificates \
         coreutils \
@@ -74,7 +75,7 @@ RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
         zip \
     && dnf clean all \
     && for required_command in \
-        awk bash bzip2 curl diff dig ffmpeg file find git grep gzip host jq less \
+        awk bash bwrap bzip2 curl diff dig ffmpeg file find git grep gzip host jq less \
         lsof nano nc netstat node npm npx nslookup patch ping podman ps python3 \
         rsync script sed setsid ssh ss tar timeout tree unshare unzip vi wget \
         which xargs xz zip; do \

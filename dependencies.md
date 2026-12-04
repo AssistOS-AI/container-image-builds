@@ -93,8 +93,17 @@ checkout, so there is no equivalent smaller replacement in the current scope.
 
 The inherited container toolchains, base images, and native WebTTY dependency
 remain pinned and documented in `images/ploinky-box/Dockerfile` and the Ploinky
-Box sections of `README.md`. This change does not add packages to those
-inherited toolchains.
+Box sections of `README.md`.
+
+The Box installs Fedora's `bubblewrap` RPM for tools that invoke
+`/usr/bin/bwrap`. DNF resolves its version and runtime libraries from the
+pinned Podman base's configured repositories at build time. The Dockerfile
+checks for `bwrap` on PATH and fails the build if it is missing. To update the
+package, rebuild the image and identify the installed release with
+`rpm -q bubblewrap`. The unmodified Fedora package uses LGPL-2.1-or-later.
+Retain its packaged license at `/usr/share/licenses/bubblewrap/COPYING` and
+provide corresponding source when redistributing the binary.
+[Fedora package and source RPMs](https://packages.fedoraproject.org/pkgs/bubblewrap/bubblewrap/).
 
 ## local-llm Vulkan child
 
