@@ -10,6 +10,7 @@ shared runtime images to the `assistos` Docker Hub organization.
 | --- | --- | --- | --- | --- |
 | `assistos/ploinky-node:24-trixie-tools` | this repo | `images/ploinky-node` | `images/ploinky-node/Dockerfile` | `publish-ploinky-node-image.yml` |
 | `assistos/bizanso-agent:runtime` | this repo, public dependencies and a pinned embedding model; no private application source | `images/bizanso-agent` | `images/bizanso-agent/Dockerfile` | `publish-bizanso-agent-image.yml` |
+| `assistos/deep-proof-agent:latest` and `:runtime` (moved together, only on explicit promotion) | this repo, public Debian packages; no private application source | `images/deep-proof-agent` | `images/deep-proof-agent/Dockerfile` | `publish-deep-proof-agent-image.yml` |
 | `assistos/onlyoffice-agent:9.3.1` | this repo | `images/onlyoffice-agent` | `images/onlyoffice-agent/Dockerfile` | `publish-onlyoffice-agent-image.yml` |
 | `assistos/llm-runtime-cpu:cpu-arm64-smoke` | this repo | `images/llm-runtime-cpu` | `images/llm-runtime-cpu/Dockerfile` | `publish-llm-runtime-cpu-image.yml` |
 | `assistos/umami-agent:umami-stack` | this repo | `images/umami-agent` | `images/umami-agent/Dockerfile` | `publish-umami-agent-image.yml` |
@@ -147,6 +148,23 @@ node --test tests/bizanso-runtime.test.mjs
 podman build -t localhost/bizanso-runtime:check images/bizanso-agent
 podman run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
   --entrypoint node localhost/bizanso-runtime:check /opt/bizanso-runtime/smoke-runtime.mjs
+```
+
+## Deep Proof runtime
+
+The Deep Proof runtime is the pinned Ploinky Node base plus Bubblewrap, util-linux, poppler-utils, LibreOffice Writer (no GUI), Chromium and the DejaVu and Liberation fonts. Its build context is only `images/deep-proof-agent`: it never checks out or copies the private Deep Proof application source, accounts, workspace data, or credentials, and no private revision is a build input. Ploinky mounts the application's private checkout separately at `/code`. The image's own gate helper and lock stay under `/opt/deep-proof-runtime`, outside that mount.
+
+`publish-deep-proof-agent-image.yml` builds natively on amd64 and arm64, publishes each architecture by digest, and runs its exact image without networking, Linux capabilities, or privilege escalation. The gate checks UID/GID 1000, the Node major version, that `bwrap`, `unshare`, `pdftotext`, `soffice` and `chromium` answer, that the DejaVu font is present, and that nothing exists at `/code`. It never creates a Bubblewrap sandbox; the private checkout's own container tests exercise the locked box. Assembly verifies both saved proofs against the workflow revision, run, attempt, base image, and `sources.lock.json` hash. Only those two native manifests enter the run-specific candidate index. `promote_stable=true`, dispatched from `main` only, records what `latest` and `runtime` pointed to, moves both to the proven index digest with one command, and verifies that each tag resolves to exactly that digest; the default moves no stable tag. The move is not atomic: if it fails part-way, re-run the failed promote job, which writes the same digest again.
+
+Publication uses the repository's `DOCKERHUB_TOKEN`, not local Podman credentials or a private-source token. The Deep Proof manifest adopts the image as `docker.io/assistos/deep-proof-agent:runtime`; adopting a digest instead is a separate change in the private repository.
+
+Local verification does not publish or promote:
+
+```bash
+node --test tests/deep-proof-agent-runtime.test.mjs
+podman build -t localhost/deep-proof-runtime:check images/deep-proof-agent
+podman run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+  --entrypoint node localhost/deep-proof-runtime:check /opt/deep-proof-runtime/smoke-runtime.mjs
 ```
 
 ## Umami agent supply chain
