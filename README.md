@@ -11,6 +11,7 @@ shared runtime images to the `assistos` Docker Hub organization.
 | `assistos/ploinky-node:24-trixie-tools` | this repo | `images/ploinky-node` | `images/ploinky-node/Dockerfile` | `publish-ploinky-node-image.yml` |
 | `assistos/bizanso-agent:runtime` | this repo, public dependencies and a pinned embedding model; no private application source | `images/bizanso-agent` | `images/bizanso-agent/Dockerfile` | `publish-bizanso-agent-image.yml` |
 | `assistos/deep-proof-agent:latest` and `:runtime` (moved together, only on explicit promotion) | this repo, public Debian packages; no private application source | `images/deep-proof-agent` | `images/deep-proof-agent/Dockerfile` | `publish-deep-proof-agent-image.yml` |
+| `assistos/security-monitor` (a candidate index per run, addressed by digest) | this repo, public GitHub release assets (YARA-X and a YARA Forge rule package); no private application source | `images/security-monitor` | `images/security-monitor/Dockerfile` | `publish-security-monitor-image.yml` |
 | `assistos/onlyoffice-agent:9.3.1` | this repo | `images/onlyoffice-agent` | `images/onlyoffice-agent/Dockerfile` | `publish-onlyoffice-agent-image.yml` |
 | `assistos/llm-runtime-cpu:cpu-arm64-smoke` | this repo | `images/llm-runtime-cpu` | `images/llm-runtime-cpu/Dockerfile` | `publish-llm-runtime-cpu-image.yml` |
 | `assistos/umami-agent:umami-stack` | this repo | `images/umami-agent` | `images/umami-agent/Dockerfile` | `publish-umami-agent-image.yml` |
@@ -165,6 +166,49 @@ node --test tests/deep-proof-agent-runtime.test.mjs
 podman build -t localhost/deep-proof-runtime:check images/deep-proof-agent
 podman run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
   --entrypoint node localhost/deep-proof-runtime:check /opt/deep-proof-runtime/smoke-runtime.mjs
+```
+
+## Security Monitor image
+
+The Security Monitor image is the pinned Ploinky Node base (`assistos/ploinky-node@sha256:accd925f...`, the Trixie line that the Deep Proof, Bizanso and other images in this repository already pin) plus the YARA-X command-line scanner and the YARA Forge `core` rule package at tag `20261206`, filtered as the owner decided ("Core without those rules", below). Its build context is only `images/security-monitor`. Nothing is downloaded when the image runs. `sources.lock.json` records every pin and the expected rule counts, and the Dockerfile repeats the digests and counts, which `tests/security-monitor-image.test.mjs` keeps equal.
+
+| Path in the image | Content |
+| --- | --- |
+| `/usr/local/bin/yr` | YARA-X 1.25.0 (BSD-3-Clause) from the `x86_64` or `aarch64` `unknown-linux-gnu` release archive, checked against the SHA-256 that GitHub reports for each asset and against the binary's own digest. |
+| `/opt/security-monitor/rules.yarc` | The filtered `core` package and the test-only rule, compiled by one `yr compile` during the build, in the namespaces `forge_core` and `secmon_test`. A rule that does not compile under YARA-X fails the build: the build uses none of `--ignore-invalid-rules`, `--ignore-module` or `--relaxed-re-syntax`. |
+| `/opt/security-monitor/rule-index.json` | Every kept rule (namespace, name, author, licence, the licence the rule states itself, licence URL, source file, source set, tags, whether it is private) so a finding can credit the author of the rule that matched, plus a `filter` record with the counts and the SHA-256 of the sorted list of dropped rule names. The build fails unless the parsed rule count equals the package header and the sum of the per-set counts, unless the kept and dropped counts are exactly the expected ones, and unless the index and the compiled rules name the same reported rules. Dropped rules, and the sets that lost every rule, do not appear in it. |
+| `/opt/security-monitor/licenses/` | The licence text of every source set that still has a kept rule (Detection Rule License, BSD 2-Clause, Apache 2.0, MIT), taken from the package's own comments, plus the YARA-X licence (the release archive carries only the binary). No GPL text is shipped, because no GPL rule is. |
+| `/opt/security-monitor/version.json` | The YARA-X version, the Forge tag, the base image, every pinned and computed digest, and the rule filter record (policy, owner decision, package, kept and dropped counts, digest of the dropped-name list). |
+
+The test-only rule `secmon_test_marker` (namespace `secmon_test`) matches the fixed string `SECMON_TEST_MARKER_5b1c0e7a9d2f4f3a8c612e4b7a9d0c13`. Every file above is owned by root and not writable; the image ends with `USER 1000:1000`, the `uid:gid` form that Ploinky needs to apply its user mapping.
+
+`publish-security-monitor-image.yml` is dispatched by hand and has no inputs. It builds natively on `ubuntu-24.04` and `ubuntu-24.04-arm`, pushes each architecture by digest, runs `smoke-runtime.mjs` in the exact digest without network, capabilities or privilege escalation, verifies both saved proofs against the workflow revision, run, attempt, base image and lock hash, and assembles a run-specific candidate index of exactly the two proven manifests. It moves no stable tag: the consuming manifest pins the candidate's digest in a separate change. The runtime gate scans files under the system temporary directory, because `/root` is not writable for user 1000 outside Ploinky.
+
+Scanner output for a parser: use `yr scan -C -o ndjson --print-namespace --print-meta --print-tags /opt/security-monitor/rules.yarc <file>`. A file that matches prints one JSON line with `path` and `rules[]` (`identifier`, `namespace`, `meta` as ordered pairs, `tags`); a file that matches nothing prints nothing. The single-object `-o json` form carries no namespace. A missing target prints `error: can't open ...` on stderr and still exits 0 with no match, and a file that is not compiled rules exits 1, so a parser must read stderr and must not treat exit 0 with empty output as proof that a file was scanned.
+
+Core without those rules (owner decision, Daniel, 2026-12-11): the package header counts 5074 rules from 33 source sets, and the image ships 4529 kept rules plus the marker rule. The filter runs in the build stage, before `yr compile`, per rule and not per set. A rule's effective licence is the licence it states itself in its meta (`license` or `malpedia_license`) when that says something, otherwise the licence of its source set. A rule is dropped when its effective licence is absent ("NO LICENSE SET", `N/A` or nothing), or when it is under a GPL licence at set level or rule level. The build compiles the filtered source and fails unless the package, kept and dropped counts are exactly 5074, 4529, 417 and 128, and unless no dropped rule name appears as a whole identifier in the compiled rules. The filtered source, the dropped-name list and the GPL texts are build-stage files and are not in the image.
+
+| Source licence of the rules | Sets | Rules | Treatment |
+| --- | --- | --- | --- |
+| Detection Rule License 1.1 | 5 (Signature Base, SEKOIA, Dr4k0nia, Cod3nym, Synacktiv) | 1762 kept | Commercial use, modification and redistribution are allowed. Sharing the rules must keep the rule's `author`, a link to the rule set or rule, and the licence text or link; messages based on a match must keep the author, so findings show it (the index has `author` and `source` for every rule). The licence texts ship. |
+| BSD 2-Clause | 5 (DitekSHen, FireEye-RT, Volexity, ESET, WithSecureLabs) | 958 kept | Copyright notice, conditions and disclaimer kept in the documentation that accompanies a binary form; the texts ship. |
+| Apache 2.0 | 2 (GCTI, Trellix ARC) | 139 kept | Licence text and notices kept; the texts ship. |
+| MIT | 2 (Telekom Security, Elceef) | 22 kept | Copyright and permission notice kept; the texts ship. |
+| No set licence, but each rule states one in its meta | 3 sets: Malpedia (`malpedia_license = "CC BY-SA 4.0"`, 1621 rules), BlackBerry (`license` names Apache License 2.0 and asks for credit to the originator in derivatives, 20 of 21 rules), CadoSecurity (`license = "Apache License 2.0"`, 7 rules) | 1648 kept | Kept because each rule states a licence; the statement is in the index as `ruleLicense`. CC BY-SA 4.0 requires attribution and sharing adaptations under the same licence. No separate licence text accompanies these statements. |
+| NO LICENSE SET in the package comments, and the rule states none | 14 whole sets and 1 BlackBerry rule | 417 dropped | The package grants no redistribution right for them. |
+| GPL 3.0 | 2 sets (CAPE, craiu) | 128 dropped | Strong copyleft; the rules and the GPL texts are left out. |
+
+Signature Base's 1048 rules carry the Detection Rule License at set level, but 11 of them state another licence in their own meta (CC BY 4.0, MIT, BSD 2-Clause, or the Volexity licence); they are kept under the licence they state, which `ruleLicense` shows. Before the decision, the package's 17 sets with "NO LICENSE SET" held 2065 rules, of which 1648 state a licence in their own rule meta and 417 state none; a scan of every meta key, not only `license_url`, found those statements.
+
+The amd64 proof (A37) is not part of the local arm64 build: it needs the amd64 native runner in the workflow, and until that has run it is pending, not passed.
+
+Local verification does not publish or promote:
+
+```bash
+node --test tests/security-monitor-image.test.mjs
+podman build -t localhost/security-monitor:dev images/security-monitor
+podman run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+  --entrypoint node localhost/security-monitor:dev /opt/security-monitor-runtime/smoke-runtime.mjs
 ```
 
 ## Umami agent supply chain
