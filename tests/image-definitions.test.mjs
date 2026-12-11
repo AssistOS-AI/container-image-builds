@@ -1163,7 +1163,7 @@ test('ploinky-box image is a source-owned rootless Podman appliance', () => {
     assert.match(dockerfile, /^FROM prepared-rootfs-base AS prepared-rootfs$/m);
     assert.match(dockerfile, /^COPY --from=prepared-rootfs \/ \/$/m);
     for (const requiredPackage of [
-        'bash', 'bind-utils', 'bzip2', 'ca-certificates', 'coreutils', 'curl',
+        'bash', 'bind-utils', 'bubblewrap', 'bzip2', 'ca-certificates', 'coreutils', 'curl',
         'diffutils', 'ffmpeg-free', 'file', 'findutils', 'fuse-overlayfs', 'gawk',
         'git', 'grep', 'gzip', 'iproute', 'iputils', 'jq', 'less', 'libcap',
         'lsof', 'nano', 'net-tools', 'netavark', 'nmap-ncat', 'openssh-clients',
@@ -1178,7 +1178,7 @@ test('ploinky-box image is a source-owned rootless Podman appliance', () => {
     )?.[0] || '';
     assert.match(commandProbe, /missing required interactive command: \$required_command/);
     for (const requiredCommand of [
-        'awk', 'bash', 'bzip2', 'curl', 'diff', 'dig', 'ffmpeg', 'file', 'find',
+        'awk', 'bash', 'bwrap', 'bzip2', 'curl', 'diff', 'dig', 'ffmpeg', 'file', 'find',
         'git', 'grep', 'gzip', 'host', 'jq', 'less', 'lsof', 'nano', 'nc',
         'netstat', 'node', 'npm', 'npx', 'nslookup', 'patch', 'ping', 'podman',
         'ps', 'python3', 'rsync', 'script', 'sed', 'setsid', 'ssh', 'ss', 'tar',

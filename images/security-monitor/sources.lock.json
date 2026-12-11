@@ -1,0 +1,77 @@
+{
+  "schema": "assistos.security-monitor-inputs/v1",
+  "image": "docker.io/assistos/security-monitor",
+  "baseImage": "docker.io/assistos/ploinky-node@sha256:accd925fcbf460c1f4c7a5cd9e2d46539c615bbfad2e896cabb7556d8050a669",
+  "nodeMajor": 24,
+  "platforms": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "installDirectory": "/opt/security-monitor",
+  "scanner": "/usr/local/bin/yr",
+  "yaraX": {
+    "version": "1.25.0",
+    "license": "BSD-3-Clause",
+    "release": "https://github.com/VirusTotal/yara-x/releases/tag/v1.25.0",
+    "tagCommit": "ae2d36586f36726d268d634437ec23c701d941f2",
+    "assets": {
+      "amd64": {
+        "name": "yara-x-v1.25.0-x86_64-unknown-linux-gnu.tar.gz",
+        "url": "https://github.com/VirusTotal/yara-x/releases/download/v1.25.0/yara-x-v1.25.0-x86_64-unknown-linux-gnu.tar.gz",
+        "sha256": "d41f47bf8f22fd68c70ca4d72c1d26276a81b247b23afb48acc19944ac2a3cd8",
+        "binarySha256": "5f50312c9f838956eff6c394fdcc6b684c9f4c50718e8086baccbb79871644f3"
+      },
+      "arm64": {
+        "name": "yara-x-v1.25.0-aarch64-unknown-linux-gnu.tar.gz",
+        "url": "https://github.com/VirusTotal/yara-x/releases/download/v1.25.0/yara-x-v1.25.0-aarch64-unknown-linux-gnu.tar.gz",
+        "sha256": "06d73202cfccaa842c883083988812fe1e484241f563f41a2c0bfcd2d33a51c4",
+        "binarySha256": "969a806cc298bd5b3cb0e6abda47eac0e716d8dd3915b8938bdc1305d318bd16"
+      }
+    },
+    "licenseFile": {
+      "url": "https://raw.githubusercontent.com/VirusTotal/yara-x/v1.25.0/LICENSE",
+      "sha256": "fdf05444c9178e662fa28810d94a1fa6ec32d7be798241c98094213317265880"
+    }
+  },
+  "forge": {
+    "tag": "20261206",
+    "tagCommit": "c6f27c4c2f767758efc7f6dfa6eb1fac9bc0127a",
+    "package": "core",
+    "forgeVersion": "0.9.1",
+    "ruleCount": 5074,
+    "filter": {
+      "decision": "owner decision (Daniel), 2026-12-11: YARA Forge core without the rules that state no licence and without the GPL rules",
+      "policy": "drop rules without an effective licence and rules under a GPL licence",
+      "packageRules": 5074,
+      "keptRules": 4529,
+      "droppedNoLicence": 417,
+      "droppedGpl": 128
+    },
+    "licenceCounts": {
+      "setLevelLicence": 2881,
+      "ruleLevelLicenceOnly": 1648,
+      "noLicenceStated": 0
+    },
+    "asset": {
+      "name": "yara-forge-rules-core.zip",
+      "url": "https://github.com/YARAHQ/yara-forge/releases/download/20261206/yara-forge-rules-core.zip",
+      "sha256": "edcf7089d95c724bd878dd67f8465989ef081757ccf521e7138db6ec0fabd871"
+    },
+    "member": {
+      "name": "packages/core/yara-rules-core.yar",
+      "sha256": "9ad9e038336ca5170d56eff1afc217fb7bd0d9a78954983161a20a9add41e3cf"
+    },
+    "namespace": "forge_core"
+  },
+  "marker": {
+    "namespace": "secmon_test",
+    "rule": "secmon_test_marker",
+    "string": "SECMON_TEST_MARKER_5b1c0e7a9d2f4f3a8c612e4b7a9d0c13"
+  },
+  "installed": {
+    "compiledRules": "/opt/security-monitor/rules.yarc",
+    "ruleIndex": "/opt/security-monitor/rule-index.json",
+    "licenseDirectory": "/opt/security-monitor/licenses",
+    "version": "/opt/security-monitor/version.json"
+  }
+}

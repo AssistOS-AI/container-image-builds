@@ -1,0 +1,20 @@
+{
+  "schema": "assistos.deep-proof-runtime-inputs/v1",
+  "image": "docker.io/assistos/deep-proof-agent",
+  "baseImage": "docker.io/assistos/ploinky-node@sha256:accd925fcbf460c1f4c7a5cd9e2d46539c615bbfad2e896cabb7556d8050a669",
+  "nodeMajor": 24,
+  "packages": [
+    "bubblewrap",
+    "ca-certificates",
+    "chromium",
+    "fonts-dejavu-core",
+    "fonts-liberation",
+    "libreoffice-writer-nogui",
+    "poppler-utils",
+    "util-linux"
+  ],
+  "platforms": [
+    "linux/amd64",
+    "linux/arm64"
+  ]
+}

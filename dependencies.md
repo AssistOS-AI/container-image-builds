@@ -4,6 +4,14 @@
 
 `images/bizanso-agent/sources.lock.json` pins the Ploinky Node base digest and the public multilingual-e5-small model revision, dtype, and dimensions. Its package lock pins Transformers.js 4.3.1 (Apache-2.0) and the transitive ONNX Runtime dependency with npm integrity records. Runtime inference is CPU-only and offline. `poppler-utils`, `antiword`, LibreOffice Writer/Impress, and `fonts-liberation` are installed in the image for local extraction. Their distribution notices remain in the Debian packages; npm package notices remain in `node_modules`. The helper and verification code uses Node built-ins plus the pinned inference package. No private application checkout or private-source credential is a build input. Removing the model or native inference dependency would remove offline readiness; removing document tools would remove the supported legacy document extraction paths.
 
+## Deep Proof runtime
+
+`images/deep-proof-agent/sources.lock.json` pins the Ploinky Node base digest, the expected Node major version, the platforms, and the Debian package names the image installs: `bubblewrap`, `ca-certificates`, `chromium`, `fonts-dejavu-core`, `fonts-liberation`, `libreoffice-writer-nogui`, `poppler-utils`, and `util-linux`. Packages are installed unpinned from the base image's Debian suite with `--no-install-recommends`; the gate records the installed versions in each architecture's proof. Their distribution notices (bubblewrap LGPL-2.0+, poppler GPL, LibreOffice MPL-2.0, Chromium BSD-style, DejaVu and Liberation fonts under their free licences, util-linux GPL/LGPL) remain in the Debian packages. The helper and verification code uses Node built-ins only. No private Deep Proof checkout, revision, or credential is a build input; the consumer mounts its source at `/code`. Removing a package would remove a converter, checker or renderer that the agent's locked box starts.
+
+## Security Monitor image
+
+`images/security-monitor/sources.lock.json` pins the Ploinky Node base digest (the same one the Deep Proof and Bizanso images pin), the expected Node major version, the platforms, and every download of the `assistos/security-monitor` image. YARA-X 1.25.0 (BSD-3-Clause) comes from the `x86_64` and `aarch64` `unknown-linux-gnu` release archives, each pinned by the SHA-256 that GitHub reports for the asset (the project publishes no checksum file) and by the SHA-256 of the extracted `yr` binary; its `LICENSE` file is fetched from the release tag and pinned by SHA-256 as well, because the archive carries only the binary. The rule package is the YARA Forge `core` release at tag `20261206` (`yara-forge-rules-core.zip`, pinned by SHA-256, and the single rule file inside it pinned too). YARA Forge repackages rules from 33 source repositories under their own licences (Detection Rule License 1.1, BSD 2-Clause, Apache 2.0, MIT, GPL 3.0, and 17 sets whose package comment states no licence, 1648 of whose rules state one in their own meta). The owner decided on 2026-12-11 to ship "Core without those rules": the build keeps 4529 of its 5074 rules, drops per rule the 417 rules whose effective licence is absent and the 128 GPL 3.0 rules, and fails unless those counts are exact. The image ships each kept set's licence text (no GPL text) and an index of every kept rule's author, licence and source; the version file records the filter. The build uses the base image's `curl`, `tar`, `python3` (standard library only, to read the zip) and Node built-ins; no package is installed and nothing is downloaded at run time. Replacing the rule package or the scanner version means changing the lock, the Dockerfile digests and the tests together, and the build then re-reads every licence text and fails on one it does not recognise.
+
 ## Umami agent runtime
 
 `images/umami-agent/sources.lock.json` (schema 3) pins every input of the `assistos/umami-agent` image. The image no longer builds on an earlier `assistos/umami-agent` image, and it contains no Bun and no `MadsNyl/umami-mcp`: Umami 3.4's own read-only MCP endpoint replaces that server.
@@ -93,8 +101,17 @@ checkout, so there is no equivalent smaller replacement in the current scope.
 
 The inherited container toolchains, base images, and native WebTTY dependency
 remain pinned and documented in `images/ploinky-box/Dockerfile` and the Ploinky
-Box sections of `README.md`. This change does not add packages to those
-inherited toolchains.
+Box sections of `README.md`.
+
+The Box installs Fedora's `bubblewrap` RPM for tools that invoke
+`/usr/bin/bwrap`. DNF resolves its version and runtime libraries from the
+pinned Podman base's configured repositories at build time. The Dockerfile
+checks for `bwrap` on PATH and fails the build if it is missing. To update the
+package, rebuild the image and identify the installed release with
+`rpm -q bubblewrap`. The unmodified Fedora package uses LGPL-2.1-or-later.
+Retain its packaged license at `/usr/share/licenses/bubblewrap/COPYING` and
+provide corresponding source when redistributing the binary.
+[Fedora package and source RPMs](https://packages.fedoraproject.org/pkgs/bubblewrap/bubblewrap/).
 
 ## local-llm Vulkan child
 
