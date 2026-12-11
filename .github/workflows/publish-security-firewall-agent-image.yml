@@ -1,0 +1,101 @@
+name: Publish Security Firewall Agent image
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Full AssistOSExplorer commit containing securityFirewallAgent
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-security-firewall-agent-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: docker.io/assistos/security-firewall-agent
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate source commit
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+
+      - name: Check out the firewall source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: AssistOS-AI/AssistOSExplorer
+          ref: ${{ inputs.source_commit }}
+          path: explorer-source
+          persist-credentials: false
+
+      - name: Verify the build context
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C explorer-source rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test -z "$(git -C explorer-source status --porcelain=v1)"
+          test -f explorer-source/securityFirewallAgent/Dockerfile
+          node -e 'const manifest = require("./explorer-source/securityFirewallAgent/manifest.json"); if (manifest.container !== process.env.IMAGE + ":runtime") process.exit(1)'
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Verify the image without network access
+        run: |
+          set -euo pipefail
+          docker buildx build --load --tag "$IMAGE:smoke" explorer-source/securityFirewallAgent
+          docker run --rm --network none --entrypoint /bin/sh "$IMAGE:smoke" -ec '
+            clamscan --version
+            qpdf --version
+            bwrap --version
+            test -s /opt/security-firewall/models/text/onnx/model_quantized.onnx
+            test -s /opt/security-firewall/models/image/onnx/model_quantized.onnx
+            node --input-type=module -e "await import(\"/opt/security-firewall/inspector/inspect.mjs\")"
+          '
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: assistos
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Publish the runtime
+        id: publish
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: explorer-source/securityFirewallAgent
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:runtime
+          labels: |
+            org.opencontainers.image.source=https://github.com/AssistOS-AI/AssistOSExplorer
+            org.opencontainers.image.revision=${{ inputs.source_commit }}
+          provenance: false
+
+      - name: Verify the published image index
+        env:
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | node -e '
+            const index = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            require("node:assert/strict").deepEqual(
+              index.manifests.map(({platform}) => platform.os + "/" + platform.architecture).sort(),
+              ["linux/amd64", "linux/arm64"],
+            );
+          '
+          printf 'Published runtime: `%s:runtime@%s`\n' "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
