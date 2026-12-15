@@ -11,7 +11,7 @@ shared runtime images to the `assistos` Docker Hub organization.
 | `assistos/ploinky-node:24-trixie-tools` | this repo | `images/ploinky-node` | `images/ploinky-node/Dockerfile` | `publish-ploinky-node-image.yml` |
 | `assistos/bizanso-agent:runtime` | this repo, public dependencies and a pinned embedding model; no private application source | `images/bizanso-agent` | `images/bizanso-agent/Dockerfile` | `publish-bizanso-agent-image.yml` |
 | `assistos/deep-proof-agent:latest` and `:runtime` (moved together, only on explicit promotion) | this repo, public Debian packages; no private application source | `images/deep-proof-agent` | `images/deep-proof-agent/Dockerfile` | `publish-deep-proof-agent-image.yml` |
-| `assistos/security-firewall-agent:runtime` | `AssistOS-AI/AssistOSExplorer` | `securityFirewallAgent` | `images/security-firewall-agent/Dockerfile` | `publish-security-firewall-agent-image.yml` |
+| `assistos/security-firewall-agent:runtime` and `:latest` | `AssistOS-AI/AssistOSExplorer` | `securityFirewallAgent` | `images/security-firewall-agent/Dockerfile` | `publish-security-firewall-agent-image.yml` |
 | `assistos/security-monitor` (a candidate index per run, addressed by digest) | this repo, public GitHub release assets (YARA-X and a YARA Forge rule package); no private application source | `images/security-monitor` | `images/security-monitor/Dockerfile` | `publish-security-monitor-image.yml` |
 | `assistos/onlyoffice-agent:9.3.1` | this repo | `images/onlyoffice-agent` | `images/onlyoffice-agent/Dockerfile` | `publish-onlyoffice-agent-image.yml` |
 | `assistos/llm-runtime-cpu:cpu-arm64-smoke` | this repo | `images/llm-runtime-cpu` | `images/llm-runtime-cpu/Dockerfile` | `publish-llm-runtime-cpu-image.yml` |
@@ -171,7 +171,9 @@ podman run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
 
 ## Security Firewall image
 
-The [publisher](.github/workflows/publish-security-firewall-agent-image.yml) builds one candidate from this repository's Dockerfile and the selected Explorer commit. Native jobs inspect the exact child digests offline, mounting the dispatcher read-only. They exercise the installed inspector with synthetic PDF and refusal controls; this does not prove deployment-level Bubblewrap isolation, which requires separate guest tests. The optional promotion records the previous image identity and promotes the same candidate index digest after both proofs. Explorer deployment is separate.
+The [publisher](.github/workflows/publish-security-firewall-agent-image.yml) builds one candidate from this repository's Dockerfile and the selected Explorer commit. Native jobs inspect the exact child digests offline, mounting the dispatcher read-only. They exercise the installed inspector with synthetic PDF and refusal controls; this does not prove deployment-level Bubblewrap isolation, which requires separate guest tests. To publish a candidate, supply the Explorer source commit and leave `promote_runtime` off. For a separate promotion, select this repository’s `main`, enable `promote_runtime` and supply the full Explorer commit containing the approved `.github/qa-firewall.json` receipt. The source and receipt commits may differ only outside the firewall directory.
+
+Promotion reuses both original native proofs and the registry index. It does not rebuild. It saves the previous `latest` and `runtime` selections, including a missing `latest`, before moving either tag. The two tag writes are not atomic. After an interruption inspect the saved before and after results and check for other publishers before retrying the same receipt. Explorer deployment is separate.
 
 ## Security Monitor image
 

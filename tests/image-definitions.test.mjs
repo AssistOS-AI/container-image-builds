@@ -1,3 +1,4 @@
+import { revisions } from '../images/security-firewall-agent/verify-promotion.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -1117,7 +1118,8 @@ test('retired Ploinky network-gateway build artifacts stay absent', () => {
 test('security firewall publishes an index candidate without moving runtime', () => {
     const workflow = read('.github/workflows/publish-security-firewall-agent-image.yml');
     const dockerfile = read('images/security-firewall-agent/Dockerfile');
-    const checkouts = workflow.split(/uses: actions\/checkout@[a-f0-9]{40}/);
+    const [build, promotion] = workflow.split('\n  promote:\n');
+    const checkouts = build.split(/uses: actions\/checkout@[a-f0-9]{40}/);
     assert.equal(checkouts.length, 5);
     assert.match(checkouts[1], /ref: \$\{\{ github\.sha \}\}/);
     assert.match(checkouts[2], /repository: AssistOS-AI\/AssistOSExplorer\s+ref: \$\{\{ inputs\.source_commit \}\}\s+path: explorer-source/);
@@ -1126,9 +1128,14 @@ test('security firewall publishes an index candidate without moving runtime', ()
     assert.match(workflow, /context: explorer-source\/securityFirewallAgent\s+file: images\/security-firewall-agent\/Dockerfile/);
     assert.match(workflow, /candidate-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
     assert.doesNotMatch(workflow, /tags:.*:runtime/);
-    assert.match(workflow, /needs: \[publish, prove\]/);
-    assert.match(workflow, /docker run --rm --network none/);
-    assert.match(workflow, /docker buildx imagetools create --tag "\$IMAGE:runtime" "\$IMAGE@\$DIGEST"/);
+    assert.match(build, /publish:\n    if: .*inputs\.promote_runtime == false/);
+    assert.match(build, /prove:\n    needs: publish/);
+    assert.match(build, /docker run --rm --network none/);
+    assert.match(workflow, /group: publish-security-firewall-agent-image\n  cancel-in-progress: false/);
+    assert.match(promotion, /if: .*inputs\.promote_runtime == true/);
+    assert.match(promotion, /test "\$GITHUB_REF" = refs\/heads\/main/);
+    assert.doesNotMatch(promotion, /needs:|build-push-action|docker run|docker buildx build/);
+    assert.match(promotion, /docker buildx imagetools create --tag "\$IMAGE:latest" --tag "\$IMAGE:runtime" "\$IMAGE@\$DIGEST"/);
     assert.ok(workflow.indexOf("node /verify-child.mjs") < workflow.indexOf("imagetools create --tag"));
     assert.match(workflow, /assert\.equal\(index\.manifests\.length, 2\)/);
     const proof = read('images/security-firewall-agent/verify-child.mjs');
@@ -1140,8 +1147,18 @@ test('security firewall publishes an index candidate without moving runtime', ()
     assert.match(workflow, /child-\$ARCH\.json/);
     assert.match(workflow, /Config.Labels/);
     assert.match(workflow, /find lib tools -type f -exec sha256sum/);
-    assert.match(workflow, /previous-labels\.json/);
-    assert.ok(workflow.indexOf('previous-labels.json') < workflow.indexOf('imagetools create --tag'));
+    const order = ['verify-promotion.mjs evidence', 'verify-promotion.mjs snapshot', 'upload-artifact@',
+        'docker/login-action@', 'verify-promotion.mjs before-write', 'imagetools create --tag', 'verify-promotion.mjs verify-tags'];
+    let last = -1;
+    for (const token of order) {
+        const next = promotion.indexOf(token);
+        assert.ok(next > last, token);
+        last = next;
+    }
+    const readback = promotion.split('Check both tags even after an interrupted promotion')[1].split('run:')[0];
+    assert.match(readback, /if: .*always\(\)/);
+    assert.deepEqual([...readback.matchAll(/steps\.move\.outcome == '([a-z]+)'/g)].map(match => match[1]),
+        ['success', 'failure', 'cancelled']);
     assert.match(workflow, /sha256sum/);
     assert.match(workflow, /platforms: linux\/amd64,linux\/arm64/);
     assert.match(workflow, /org\.opencontainers\.image\.revision=\$\{\{ inputs\.source_commit \}\}/);
@@ -1482,19 +1499,11 @@ test('ploinky-node does not install a container engine or client', () => {
 });
 
 test('firewall promotion accepts the legacy runtime only with a valid Explorer revision', () => {
-    const workflow = read('.github/workflows/publish-security-firewall-agent-image.yml');
-    const start = workflow.indexOf('const labels = require(process.argv[1]);', workflow.indexOf('  promote:'));
-    const end = workflow.indexOf("' \"$RUNNER_TEMP/firewall-promotion/previous-labels.json\"", start);
-    assert.ok(start > 0 && end > start && end < workflow.indexOf('imagetools create --tag'));
-    const validate = workflow.slice(start, end).replace('require(process.argv[1])', 'JSON.parse(process.argv[1])');
-    const run = labels => spawnSync(process.execPath, ['-e', validate, JSON.stringify(labels)], { encoding: 'utf8' });
     const legacy = { 'org.opencontainers.image.revision': 'a'.repeat(40) };
-    const accepted = run(legacy);
-    assert.equal(accepted.status, 0, accepted.stderr);
-    assert.deepEqual(JSON.parse(accepted.stdout), { source: 'a'.repeat(40), definitions: 'legacy-unlabelled' });
     const definitions = 'io.assistos.image-definitions.revision';
-    assert.equal(run({ ...legacy, [definitions]: 'b'.repeat(40) }).status, 0);
+    assert.deepEqual(revisions(legacy), { source: 'a'.repeat(40), definitions: 'legacy-unlabelled' });
+    assert.equal(revisions({ ...legacy, [definitions]: 'b'.repeat(40) }).definitions, 'b'.repeat(40));
     for (const bad of [{}, { ...legacy, [definitions]: null }, { ...legacy, [definitions]: 'invalid' }]) {
-        assert.notEqual(run(bad).status, 0);
+        assert.throws(() => revisions(bad));
     }
 });
