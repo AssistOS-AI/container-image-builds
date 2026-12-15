@@ -3,6 +3,11 @@ name: Publish Security Firewall Agent image
 on:
   workflow_dispatch:
     inputs:
+      promote_runtime:
+        description: Promote the proven candidate to runtime
+        required: true
+        default: false
+        type: boolean
       source_commit:
         description: Full AssistOSExplorer commit containing securityFirewallAgent
         required: true
@@ -21,6 +26,8 @@ env:
 jobs:
   publish:
     runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     steps:
       - name: Validate source commit
         env:
@@ -28,6 +35,12 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+
+      - name: Check out the image definitions
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Check out the firewall source
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -42,9 +55,10 @@ jobs:
           SOURCE_COMMIT: ${{ inputs.source_commit }}
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -f images/security-firewall-agent/Dockerfile
           test "$(git -C explorer-source rev-parse HEAD)" = "$SOURCE_COMMIT"
           test -z "$(git -C explorer-source status --porcelain=v1)"
-          test -f explorer-source/securityFirewallAgent/Dockerfile
           node -e 'const manifest = require("./explorer-source/securityFirewallAgent/manifest.json"); if (manifest.container !== process.env.IMAGE + ":runtime") process.exit(1)'
 
       - name: Set up QEMU
@@ -53,49 +67,141 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      - name: Verify the image without network access
-        run: |
-          set -euo pipefail
-          docker buildx build --load --tag "$IMAGE:smoke" explorer-source/securityFirewallAgent
-          docker run --rm --network none --entrypoint /bin/sh "$IMAGE:smoke" -ec '
-            clamscan --version
-            qpdf --version
-            bwrap --version
-            test -s /opt/security-firewall/models/text/onnx/model_quantized.onnx
-            test -s /opt/security-firewall/models/image/onnx/model_quantized.onnx
-            node --input-type=module -e "await import(\"/opt/security-firewall/inspector/inspect.mjs\")"
-          '
-
       - name: Log in to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           username: assistos
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Publish the runtime
+      - name: Publish a unique candidate (not runtime)
         id: publish
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: explorer-source/securityFirewallAgent
+          file: images/security-firewall-agent/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ env.IMAGE }}:runtime
+          tags: ${{ env.IMAGE }}:candidate-${{ github.run_id }}-${{ github.run_attempt }}
           labels: |
             org.opencontainers.image.source=https://github.com/AssistOS-AI/AssistOSExplorer
             org.opencontainers.image.revision=${{ inputs.source_commit }}
+            io.assistos.image-definitions.revision=${{ github.sha }}
           provenance: false
 
-      - name: Verify the published image index
+      - name: Verify the candidate index
         env:
           DIGEST: ${{ steps.publish.outputs.digest }}
         run: |
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | node -e '
-            const index = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-            require("node:assert/strict").deepEqual(
-              index.manifests.map(({platform}) => platform.os + "/" + platform.architecture).sort(),
-              ["linux/amd64", "linux/arm64"],
-            );
-          '
-          printf 'Published runtime: `%s:runtime@%s`\n' "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" > "$RUNNER_TEMP/firewall-index.json"
+          test "sha256:$(sha256sum "$RUNNER_TEMP/firewall-index.json" | cut -d ' ' -f1)" = "$DIGEST"
+          node -e '
+            const index = JSON.parse(require("node:fs").readFileSync(process.argv[1]));
+            const assert = require("node:assert/strict");
+            assert.equal(index.manifests.length, 2);
+            assert.deepEqual(index.manifests.map(({platform}) => platform.os + "/" + platform.architecture).sort(), ["linux/amd64", "linux/arm64"]);
+            for (const child of index.manifests) assert.match(child.digest, /^sha256:[0-9a-f]{64}$/);
+            assert.notEqual(index.manifests[0].digest, index.manifests[1].digest);
+          ' "$RUNNER_TEMP/firewall-index.json"
+          printf "Candidate only: \`%s@%s\`. Runtime promotion is blocked pending per-child offline proofs.\n" "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+  prove:
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: AssistOS-AI/AssistOSExplorer
+          ref: ${{ inputs.source_commit }}
+          path: explorer-source
+          persist-credentials: false
+      - name: Prove the exact child offline
+        env:
+          INDEX_DIGEST: ${{ needs.publish.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C explorer-source rev-parse HEAD)" = "$SOURCE_COMMIT"
+          docker buildx imagetools inspect --raw "$IMAGE@$INDEX_DIGEST" > "$RUNNER_TEMP/index.json"
+          test "sha256:$(sha256sum "$RUNNER_TEMP/index.json" | cut -d ' ' -f1)" = "$INDEX_DIGEST"
+          child="$(node -e 'const x = require(process.argv[1]).manifests.filter(m => m.platform.os === "linux" && m.platform.architecture === process.argv[2]); if (x.length !== 1 || !/^sha256:[0-9a-f]{64}$/.test(x[0].digest)) process.exit(1); console.log(x[0].digest)' "$RUNNER_TEMP/index.json" "$ARCH")"
+          docker buildx imagetools inspect --raw "$IMAGE@$child" > "$RUNNER_TEMP/child-$ARCH.json"
+          test "sha256:$(sha256sum "$RUNNER_TEMP/child-$ARCH.json" | cut -d ' ' -f1)" = "$child"
+          docker pull --platform "linux/$ARCH" "$IMAGE@$child"
+          test "$(docker image inspect "$IMAGE@$child" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$SOURCE_COMMIT"
+          test "$(docker image inspect "$IMAGE@$child" --format '{{ index .Config.Labels "io.assistos.image-definitions.revision" }}')" = "$GITHUB_SHA"
+          (cd explorer-source/securityFirewallAgent && find lib tools -type f -exec sha256sum {} + | sort) > "$RUNNER_TEMP/proof-$ARCH.txt"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --tmpfs /intake:rw,mode=1777 --mount "type=bind,src=$PWD/explorer-source/securityFirewallAgent,dst=/code,readonly" --mount "type=bind,src=$PWD/images/security-firewall-agent/verify-child.mjs,dst=/verify-child.mjs,readonly" --entrypoint /bin/sh "$IMAGE@$child" -ec '
+            clamscan --version
+            qpdf --version
+            bwrap --version
+            test -s /opt/security-firewall/models/text/onnx/model_quantized.onnx
+            test -s /opt/security-firewall/models/image/onnx/model_quantized.onnx
+            test -n "$(find /var/lib/clamav -type f -print -quit)"
+            test -s /opt/security-firewall/inspector/inspect.mjs
+            find /opt/security-firewall/models /var/lib/clamav /opt/security-firewall/inspector -type f -exec sha256sum {} + | sort
+            node /verify-child.mjs
+          ' >> "$RUNNER_TEMP/proof-$ARCH.txt"
+          printf 'index=%s\nchild=%s\nsource=%s\ndefinitions=%s\n' "$INDEX_DIGEST" "$child" "$SOURCE_COMMIT" "$GITHUB_SHA" >> "$RUNNER_TEMP/proof-$ARCH.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: firewall-proof-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proof-${{ matrix.arch }}.txt
+          if-no-files-found: error
+
+  promote:
+    if: ${{ inputs.promote_runtime == true }}
+    needs: [publish, prove]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: assistos
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Record previous runtime and promote the proven index
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/firewall-promotion"
+          docker buildx imagetools inspect --raw "$IMAGE:runtime" > "$RUNNER_TEMP/firewall-promotion/previous.json"
+          previous="sha256:$(sha256sum "$RUNNER_TEMP/firewall-promotion/previous.json" | cut -d ' ' -f1)"
+          docker pull "$IMAGE@$previous"
+          docker image inspect "$IMAGE@$previous" --format '{{json .Config.Labels}}' > "$RUNNER_TEMP/firewall-promotion/previous-labels.json"
+          node -e '
+            const labels = require(process.argv[1]);
+            const source = labels["org.opencontainers.image.revision"];
+            const definitions = labels["io.assistos.image-definitions.revision"];
+            const revision = /^[0-9a-f]{40}$/;
+            if (typeof source !== "string" || !revision.test(source)) throw Error("Missing previous Explorer revision");
+            if (definitions !== undefined && (typeof definitions !== "string" || !revision.test(definitions))) {
+              throw Error("Malformed previous image definitions revision");
+            }
+            console.log(JSON.stringify({source, definitions: definitions ?? "legacy-unlabelled"}));
+          ' "$RUNNER_TEMP/firewall-promotion/previous-labels.json" > "$RUNNER_TEMP/firewall-promotion/previous-revisions.json"
+          docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" > "$RUNNER_TEMP/firewall-promotion/candidate.json"
+          test "sha256:$(sha256sum "$RUNNER_TEMP/firewall-promotion/candidate.json" | cut -d ' ' -f1)" = "$DIGEST"
+          printf 'Previous runtime: `sha256:%s`\n' "$(sha256sum "$RUNNER_TEMP/firewall-promotion/previous.json" | cut -d ' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+          docker buildx imagetools create --tag "$IMAGE:runtime" "$IMAGE@$DIGEST"
+          docker buildx imagetools inspect --raw "$IMAGE:runtime" > "$RUNNER_TEMP/firewall-promotion/runtime.json"
+          test "sha256:$(sha256sum "$RUNNER_TEMP/firewall-promotion/runtime.json" | cut -d ' ' -f1)" = "$DIGEST"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ always() }}
+        with:
+          name: firewall-promotion-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/firewall-promotion
+          if-no-files-found: error

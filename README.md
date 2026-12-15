@@ -11,6 +11,7 @@ shared runtime images to the `assistos` Docker Hub organization.
 | `assistos/ploinky-node:24-trixie-tools` | this repo | `images/ploinky-node` | `images/ploinky-node/Dockerfile` | `publish-ploinky-node-image.yml` |
 | `assistos/bizanso-agent:runtime` | this repo, public dependencies and a pinned embedding model; no private application source | `images/bizanso-agent` | `images/bizanso-agent/Dockerfile` | `publish-bizanso-agent-image.yml` |
 | `assistos/deep-proof-agent:latest` and `:runtime` (moved together, only on explicit promotion) | this repo, public Debian packages; no private application source | `images/deep-proof-agent` | `images/deep-proof-agent/Dockerfile` | `publish-deep-proof-agent-image.yml` |
+| `assistos/security-firewall-agent:runtime` | `AssistOS-AI/AssistOSExplorer` | `securityFirewallAgent` | `images/security-firewall-agent/Dockerfile` | `publish-security-firewall-agent-image.yml` |
 | `assistos/security-monitor` (a candidate index per run, addressed by digest) | this repo, public GitHub release assets (YARA-X and a YARA Forge rule package); no private application source | `images/security-monitor` | `images/security-monitor/Dockerfile` | `publish-security-monitor-image.yml` |
 | `assistos/onlyoffice-agent:9.3.1` | this repo | `images/onlyoffice-agent` | `images/onlyoffice-agent/Dockerfile` | `publish-onlyoffice-agent-image.yml` |
 | `assistos/llm-runtime-cpu:cpu-arm64-smoke` | this repo | `images/llm-runtime-cpu` | `images/llm-runtime-cpu/Dockerfile` | `publish-llm-runtime-cpu-image.yml` |
@@ -167,6 +168,10 @@ podman build -t localhost/deep-proof-runtime:check images/deep-proof-agent
 podman run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
   --entrypoint node localhost/deep-proof-runtime:check /opt/deep-proof-runtime/smoke-runtime.mjs
 ```
+
+## Security Firewall image
+
+The [publisher](.github/workflows/publish-security-firewall-agent-image.yml) builds one candidate from this repository's Dockerfile and the selected Explorer commit. Native jobs inspect the exact child digests offline, mounting the dispatcher read-only. They exercise the installed inspector with synthetic PDF and refusal controls; this does not prove deployment-level Bubblewrap isolation, which requires separate guest tests. The optional promotion records the previous image identity and promotes the same candidate index digest after both proofs. Explorer deployment is separate.
 
 ## Security Monitor image
 
@@ -975,6 +980,10 @@ Do not store Docker Hub token values in repository files.
 gh workflow run publish-ploinky-node-image.yml \
   --repo AssistOS-AI/container-image-builds \
   -f promote_stable=false
+
+gh workflow run publish-security-firewall-agent-image.yml \
+  --repo AssistOS-AI/container-image-builds \
+  -f source_commit="$(git -C ../AssistOSExplorer rev-parse HEAD)"
 
 gh workflow run publish-onlyoffice-agent-image.yml \
   --repo AssistOS-AI/container-image-builds \
