@@ -1,4 +1,4 @@
-import { revisions } from '../images/security-firewall-agent/verify-promotion.mjs';
+import { revisions } from '../images/input-guard-agent/verify-promotion.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -1115,30 +1115,30 @@ test('retired Ploinky network-gateway build artifacts stay absent', () => {
     assert.doesNotMatch(read('README.md'), /ploinky-network-gateway/);
 });
 
-test('security firewall publishes an index candidate without moving runtime', () => {
-    const workflow = read('.github/workflows/publish-security-firewall-agent-image.yml');
-    const dockerfile = read('images/security-firewall-agent/Dockerfile');
+test('input guard publishes an index candidate without moving runtime', () => {
+    const workflow = read('.github/workflows/publish-input-guard-agent-image.yml');
+    const dockerfile = read('images/input-guard-agent/Dockerfile');
     const [build, promotion] = workflow.split('\n  promote:\n');
     const checkouts = build.split(/uses: actions\/checkout@[a-f0-9]{40}/);
     assert.equal(checkouts.length, 5);
     assert.match(checkouts[1], /ref: \$\{\{ github\.sha \}\}/);
     assert.match(checkouts[2], /repository: AssistOS-AI\/AssistOSExplorer\s+ref: \$\{\{ inputs\.source_commit \}\}\s+path: explorer-source/);
     assert.match(workflow, /git -C explorer-source rev-parse HEAD\)" = "\$SOURCE_COMMIT"/);
-    assert.doesNotMatch(workflow, /explorer-source\/securityFirewallAgent\/Dockerfile/);
-    assert.match(workflow, /context: explorer-source\/securityFirewallAgent\s+file: images\/security-firewall-agent\/Dockerfile/);
+    assert.doesNotMatch(workflow, /explorer-source\/inputGuardAgent\/Dockerfile/);
+    assert.match(workflow, /context: explorer-source\/inputGuardAgent\s+file: images\/input-guard-agent\/Dockerfile/);
     assert.match(workflow, /candidate-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
     assert.doesNotMatch(workflow, /tags:.*:runtime/);
     assert.match(build, /publish:\n    if: .*inputs\.promote_runtime == false/);
     assert.match(build, /prove:\n    needs: publish/);
     assert.match(build, /docker run --rm --network none/);
-    assert.match(workflow, /group: publish-security-firewall-agent-image\n  cancel-in-progress: false/);
+    assert.match(workflow, /group: publish-input-guard-agent-image\n  cancel-in-progress: false/);
     assert.match(promotion, /if: .*inputs\.promote_runtime == true/);
     assert.match(promotion, /test "\$GITHUB_REF" = refs\/heads\/main/);
     assert.doesNotMatch(promotion, /needs:|build-push-action|docker run|docker buildx build/);
     assert.match(promotion, /docker buildx imagetools create --tag "\$IMAGE:latest" --tag "\$IMAGE:runtime" "\$IMAGE@\$DIGEST"/);
     assert.ok(workflow.indexOf("node /verify-child.mjs") < workflow.indexOf("imagetools create --tag"));
     assert.match(workflow, /assert\.equal\(index\.manifests\.length, 2\)/);
-    const proof = read('images/security-firewall-agent/verify-child.mjs');
+    const proof = read('images/input-guard-agent/verify-child.mjs');
     assert.match(proof, /scanObjective\(directory/);
     assert.match(proof, /\[pdf\(\), 'passed'\]/);
     assert.match(proof, /format-mismatch/);
@@ -1164,8 +1164,8 @@ test('security firewall publishes an index candidate without moving runtime', ()
     assert.match(workflow, /org\.opencontainers\.image\.revision=\$\{\{ inputs\.source_commit \}\}/);
     assert.match(workflow, /io\.assistos\.image-definitions\.revision=\$\{\{ github\.sha \}\}/);
     assert.match(dockerfile, /^ARG BASE_IMAGE=docker\.io\/assistos\/ploinky-node@sha256:[a-f0-9]{64}$/m);
-    assert.match(dockerfile, /^COPY package\.json package-lock\.json \/opt\/security-firewall\/$/m);
-    assert.match(dockerfile, /^COPY lib\/ \/opt\/security-firewall\/inspector\/$/m);
+    assert.match(dockerfile, /^COPY package\.json package-lock\.json \/opt\/input-guard\/$/m);
+    assert.match(dockerfile, /^COPY lib\/ \/opt\/input-guard\/inspector\/$/m);
     assert.match(dockerfile.trimEnd(), /\nUSER 1000:1000$/);
 });
 
@@ -1498,7 +1498,7 @@ test('ploinky-node does not install a container engine or client', () => {
     assert.match(continuationProbe, forbiddenContainerEngine);
 });
 
-test('firewall promotion accepts the legacy runtime only with a valid Explorer revision', () => {
+test('input-guard promotion accepts the legacy runtime only with a valid Explorer revision', () => {
     const legacy = { 'org.opencontainers.image.revision': 'a'.repeat(40) };
     const definitions = 'io.assistos.image-definitions.revision';
     assert.deepEqual(revisions(legacy), { source: 'a'.repeat(40), definitions: 'legacy-unlabelled' });

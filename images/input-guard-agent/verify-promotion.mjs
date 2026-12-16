@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 const repository = 'AssistOS-AI/container-image-builds';
 const explorer = 'AssistOS-AI/AssistOSExplorer';
-const image = 'assistos/security-firewall-agent';
+const image = 'assistos/input-guard-agent';
 const architectures = ['amd64', 'arm64'];
 const aliases = ['latest', 'runtime'];
 const commit = /^[0-9a-f]{40}$/;
@@ -15,7 +15,7 @@ const hex = /^[0-9a-f]{64}$/;
 const digest = /^sha256:[0-9a-f]{64}$/;
 const hash = data => createHash('sha256').update(data).digest('hex');
 const oid = data => 'sha256:' + hash(data);
-const artifactName = (receipt, arch) => `firewall-proof-${arch}-${receipt.run}-${receipt.attempt}`;
+const artifactName = (receipt, arch) => `input-guard-proof-${arch}-${receipt.run}-${receipt.attempt}`;
 const success = item => item.status === 'completed' && item.conclusion === 'success';
 
 export function validateReceipt(receipt) {
@@ -40,7 +40,7 @@ export function verifyRun(receipt, run, jobs, artifacts) {
     assert.equal(run.head_repository.full_name, repository);
     assert.ok(Number.isSafeInteger(run.repository.id) && run.repository.id > 0);
     assert.equal(run.head_repository.id, run.repository.id);
-    assert.equal(run.path, '.github/workflows/publish-security-firewall-agent-image.yml');
+    assert.equal(run.path, '.github/workflows/publish-input-guard-agent-image.yml');
     assert.equal(run.head_branch, 'main');
     assert.equal(run.head_sha, receipt.definitions);
     assert.equal(run.event, 'workflow_dispatch');
@@ -86,16 +86,16 @@ function checkMerged(repo, revision) {
 function downloadEvidence(directory) {
     const ref = process.env.SOURCE_COMMIT;
     checkMerged(explorer, ref);
-    const file = api(`${explorer}/contents/.github/qa-firewall.json?ref=${ref}`);
+    const file = api(`${explorer}/contents/.github/qa-input-guard.json?ref=${ref}`);
     assert.equal(file.type, 'file');
     assert.equal(file.encoding, 'base64');
     const receipt = validateReceipt(JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')));
     checkMerged(repository, receipt.definitions);
     checkMerged(explorer, receipt.source);
     for (const sha of [ref, receipt.source]) {
-        const entry = api(`${explorer}/contents?ref=${sha}`).find(item => item.path === 'securityFirewallAgent');
+        const entry = api(`${explorer}/contents?ref=${sha}`).find(item => item.path === 'inputGuardAgent');
         assert.equal(entry.type, 'dir');
-        assert.equal(entry.sha, receipt.tree, 'Firewall source differs from the tested tree');
+        assert.equal(entry.sha, receipt.tree, 'Input Guard source differs from the tested tree');
     }
     const runPath = '/actions/runs/' + receipt.run;
     const attemptPath = runPath + '/attempts/' + receipt.attempt;
@@ -119,9 +119,14 @@ export async function readRegistry(response, { allowMissing = false } = {}) {
     return Buffer.from(await response.arrayBuffer());
 }
 
-async function registryReader() {
+async function registryReader(authenticated = false) {
+    const headers = {};
+    if (authenticated) {
+        assert.ok(process.env.DOCKERHUB_TOKEN, 'Registry credentials required for bootstrap');
+        headers.authorization = 'Basic ' + Buffer.from('assistos:' + process.env.DOCKERHUB_TOKEN).toString('base64');
+    }
     const auth = await fetch('https://auth.docker.io/token?service=registry.docker.io&scope=repository:' + image + ':pull',
-        { redirect: 'error', signal: AbortSignal.timeout(30000) });
+        { headers, redirect: 'error', signal: AbortSignal.timeout(30000) });
     assert.ok(auth.ok, 'Registry authentication failed');
     const { token } = await auth.json();
     assert.ok(token);
@@ -175,12 +180,12 @@ export async function verifyIndex(receipt, read) {
     }
 }
 
-export async function snapshot(directory, receipt, read) {
+export async function snapshot(directory, receipt, read, bootstrap = false) {
     await verifyIndex(receipt, read);
     const previous = {};
     for (const tag of aliases) {
-        const bytes = await read('manifests', tag, { allowMissing: tag === 'latest' });
-        if (bytes === null && tag === 'latest') {
+        const bytes = await read('manifests', tag, { allowMissing: tag === 'latest' || bootstrap });
+        if (bytes === null && (tag === 'latest' || bootstrap)) {
             previous[tag] = null;
             continue;
         }
@@ -194,15 +199,16 @@ export async function snapshot(directory, receipt, read) {
             previous.revisions = revisions(config.config.Labels);
         }
     }
+    if (bootstrap) assert.ok(previous.latest === null && previous.runtime === null, 'Bootstrap requires both aliases absent');
     writeFileSync(path.join(directory, 'before.json'), JSON.stringify(previous, null, 2));
     console.log('Previous aliases', previous);
 }
 
-export async function checkAliases(directory, expected, read, stage) {
+export async function checkAliases(directory, expected, read, stage, bootstrap = false) {
     const observed = {};
     for (const tag of aliases) {
         try {
-            const bytes = await read('manifests', tag, { allowMissing: tag === 'latest' });
+            const bytes = await read('manifests', tag, { allowMissing: tag === 'latest' || (bootstrap && expected.runtime === null) });
             observed[tag] = bytes === null ? null : oid(bytes);
         } catch { observed[tag] = 'unresolved'; }
     }
@@ -220,10 +226,12 @@ async function main(mode, directory) {
     mkdirSync(directory, { recursive: true });
     if (mode === 'evidence') return downloadEvidence(directory);
     const receipt = validateReceipt(JSON.parse(readFileSync(path.join(directory, 'release.json'), 'utf8')));
-    const read = await registryReader();
-    if (mode === 'snapshot') return snapshot(directory, receipt, read);
+    assert.ok(['true', 'false', undefined].includes(process.env.BOOTSTRAP_RUNTIME));
+    const bootstrap = process.env.BOOTSTRAP_RUNTIME === 'true';
+    const read = await registryReader(bootstrap && ['snapshot', 'before-write'].includes(mode));
+    if (mode === 'snapshot') return snapshot(directory, receipt, read, bootstrap);
     if (mode === 'before-write') {
-        await checkAliases(directory, JSON.parse(readFileSync(path.join(directory, 'before.json'), 'utf8')), read, 'preflight');
+        await checkAliases(directory, JSON.parse(readFileSync(path.join(directory, 'before.json'), 'utf8')), read, 'preflight', bootstrap);
         appendFileSync(process.env.GITHUB_OUTPUT, `digest=${receipt.index}\n`);
         return;
     }
@@ -233,7 +241,7 @@ async function main(mode, directory) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
     main(...process.argv.slice(2)).catch(error => {
-        console.error('Firewall promotion refused:', error.message);
+        console.error('Input Guard promotion refused:', error.message);
         process.exitCode = 1;
     });
 }

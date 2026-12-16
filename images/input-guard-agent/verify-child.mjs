@@ -32,7 +32,7 @@ function pdf() {
         + `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${data.length}\n%%EOF\n`);
 }
 const hash = data => createHash('sha256').update(data).digest('hex');
-const owner = 'agent:publication/firewall';
+const owner = 'agent:publication/input-guard';
 for (const [bytes, expected] of [[pdf(), 'passed'], [Buffer.from('not a PDF'), 'rejected']]) {
     const { id } = await inspectIntake(owner, { action: 'prepare', fields: {}, files: [] });
     const directory = path.join(intakeRoot, id);
@@ -44,7 +44,7 @@ for (const [bytes, expected] of [[pdf(), 'passed'], [Buffer.from('not a PDF'), '
             await fs.copyFile(path.join(directory, 'input.json'), '/intake/input.json');
             await fs.copyFile(path.join(directory, '0'), '/intake/0');
             const digest = hash(JSON.stringify({ fields: input.fields, files: input.files }));
-            const run = stage => JSON.parse(execFileSync(process.execPath, ['/opt/security-firewall/inspector/inspect.mjs', stage, digest], { encoding: 'utf8' }));
+            const run = stage => JSON.parse(execFileSync(process.execPath, ['/opt/input-guard/inspector/inspect.mjs', stage, digest], { encoding: 'utf8' }));
             const technical = run('inspect');
             if (technical.state !== 'passed') return technical;
             return run('classify');

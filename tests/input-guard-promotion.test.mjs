@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
-import { validateReceipt, verifyRun, verifyProof, verifyIndex, readRegistry, snapshot, checkAliases } from '../images/security-firewall-agent/verify-promotion.mjs';
+import { validateReceipt, verifyRun, verifyProof, verifyIndex, readRegistry, snapshot, checkAliases } from '../images/input-guard-agent/verify-promotion.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const digest = bytes => `sha256:${hash(bytes)}`;
@@ -31,9 +31,9 @@ const fixture = () => {
         receipt[`${arch}Proof`] = hash(proofs[arch]);
     }
     const repo = { full_name: 'AssistOS-AI/container-image-builds', id: 1253346264 };
-    const run = { id: receipt.run, run_attempt: receipt.attempt, head_sha: receipt.definitions, head_branch: 'main', repository: repo, head_repository: repo, event: 'workflow_dispatch', status: 'completed', conclusion: 'success', path: '.github/workflows/publish-security-firewall-agent-image.yml' };
+    const run = { id: receipt.run, run_attempt: receipt.attempt, head_sha: receipt.definitions, head_branch: 'main', repository: repo, head_repository: repo, event: 'workflow_dispatch', status: 'completed', conclusion: 'success', path: '.github/workflows/publish-input-guard-agent-image.yml' };
     const jobs = ['publish', 'prove (amd64, ubuntu-24.04)', 'prove (arm64, ubuntu-24.04-arm)'].map(name => ({ name, run_id: receipt.run, run_attempt: receipt.attempt, head_sha: receipt.definitions, status: 'completed', conclusion: 'success' }));
-    const artifacts = ['amd64', 'arm64'].map((arch, i) => ({ id: i + 1, name: `firewall-proof-${arch}-${receipt.run}-${receipt.attempt}`, expired: false, workflow_run: { id: receipt.run, head_sha: receipt.definitions, head_branch: 'main', repository_id: repo.id, head_repository_id: repo.id } }));
+    const artifacts = ['amd64', 'arm64'].map((arch, i) => ({ id: i + 1, name: `input-guard-proof-${arch}-${receipt.run}-${receipt.attempt}`, expired: false, workflow_run: { id: receipt.run, head_sha: receipt.definitions, head_branch: 'main', repository_id: repo.id, head_repository_id: repo.id } }));
     return { receipt, run, jobs, artifacts, proofs, objects, read: async (kind, key) => objects.get(`${kind}:${key}`) };
 };
 
@@ -77,6 +77,8 @@ test('registry missing response is narrowly scoped and errors fail closed', asyn
     assert.deepEqual(await readRegistry(new Response('ok')), Buffer.from('ok'));
     const missing = () => new Response(JSON.stringify({ errors: [{ code: 'MANIFEST_UNKNOWN' }] }), { status: 404 });
     assert.equal(await readRegistry(missing(), { allowMissing: true }), null);
+    await assert.rejects(readRegistry(new Response('invalid', { status: 404 }), { allowMissing: true }));
+    await assert.rejects(readRegistry(new Response(JSON.stringify({ errors: [{ code: 'MANIFEST_UNKNOWN' }, { code: 'UNAUTHORIZED' }] }), { status: 404 }), { allowMissing: true }));
     await assert.rejects(readRegistry(missing()));
     await assert.rejects(readRegistry(new Response(JSON.stringify({ errors: [{ code: 'UNAUTHORIZED' }] }), { status: 404 }), { allowMissing: true }));
     for (const status of [401, 403, 429, 500, 503]) {
@@ -84,8 +86,35 @@ test('registry missing response is narrowly scoped and errors fail closed', asyn
     }
 });
 
+test('bootstrap requires both aliases absent and detects preflight changes', async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'input-guard-bootstrap-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const f = fixture();
+    const tags = { latest: null, runtime: null };
+    const read = async (kind, key, options) => {
+        if (!Object.hasOwn(tags, key)) return f.read(kind, key);
+        if (tags[key] === null && !options?.allowMissing) throw Error('missing');
+        return tags[key];
+    };
+    await assert.rejects(snapshot(dir, f.receipt, read));
+    await snapshot(dir, f.receipt, read, true);
+    const before = JSON.parse(await readFile(path.join(dir, 'before.json')));
+    assert.deepEqual(before, { latest: null, runtime: null });
+    await checkAliases(dir, before, read, 'preflight', true);
+    tags.latest = await f.read('manifests', f.receipt.index);
+    await assert.rejects(checkAliases(dir, before, read, 'preflight', true));
+    await assert.rejects(snapshot(dir, f.receipt, read, true));
+    tags.latest = null;
+    tags.runtime = await f.read('manifests', f.receipt.index);
+    await assert.rejects(checkAliases(dir, before, read, 'preflight', true));
+    await assert.rejects(snapshot(dir, f.receipt, read, true), /both aliases absent/);
+    tags.latest = tags.runtime;
+    await assert.rejects(snapshot(dir, f.receipt, read, true), /both aliases absent/);
+    await snapshot(dir, f.receipt, read);
+});
+
 test('partial promotion retains both the previous state and post-write observations, then converges on retry', async t => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'firewall-promotion-'));
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'input-guard-promotion-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const f = fixture();
     const previous = json({ ...JSON.parse(await f.read('manifests', f.receipt.index)), previous: true });
@@ -111,11 +140,11 @@ test('partial promotion retains both the previous state and post-write observati
 });
 
 test('a symlinked verifier must run its guards instead of silently exiting', async t => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'firewall-verify-link-'));
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'input-guard-verify-link-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const command = path.join(dir, 'verify.mjs');
-    await symlink(fileURLToPath(new URL('../images/security-firewall-agent/verify-promotion.mjs', import.meta.url)), command);
+    await symlink(fileURLToPath(new URL('../images/input-guard-agent/verify-promotion.mjs', import.meta.url)), command);
     const result = spawnSync(process.execPath, [command, 'evidence', dir], { env: {}, encoding: 'utf8' });
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /Firewall promotion refused/);
+    assert.match(result.stderr, /Input Guard promotion refused/);
 });

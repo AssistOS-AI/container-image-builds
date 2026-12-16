@@ -8,9 +8,9 @@
 
 `images/deep-proof-agent/sources.lock.json` pins the Ploinky Node base digest, the expected Node major version, the platforms, and the Debian package names the image installs: `bubblewrap`, `ca-certificates`, `chromium`, `fonts-dejavu-core`, `fonts-liberation`, `libreoffice-writer-nogui`, `poppler-utils`, and `util-linux`. Packages are installed unpinned from the base image's Debian suite with `--no-install-recommends`; the gate records the installed versions in each architecture's proof. Their distribution notices (bubblewrap LGPL-2.0+, poppler GPL, LibreOffice MPL-2.0, Chromium BSD-style, DejaVu and Liberation fonts under their free licences, util-linux GPL/LGPL) remain in the Debian packages. The helper and verification code uses Node built-ins only. No private Deep Proof checkout, revision, or credential is a build input; the consumer mounts its source at `/code`. Removing a package would remove a converter, checker or renderer that the agent's locked box starts.
 
-## Security Firewall image
+## Input Guard image
 
-`images/security-firewall-agent/Dockerfile` pins the Ploinky Node base by digest. The build downloads ClamAV signatures with FreshClam and installs the matching ClamAV library, Bubblewrap and QPDF. The selected AssistOSExplorer commit supplies `securityFirewallAgent/package-lock.json` for npm dependencies and `securityFirewallAgent/lib/classifier-models.json` for the MiniLM and CLIP revisions and files.
+`images/input-guard-agent/Dockerfile` pins the Ploinky Node base by digest. The build downloads ClamAV signatures with FreshClam and installs the matching ClamAV library, Bubblewrap and QPDF. The selected AssistOSExplorer commit supplies `inputGuardAgent/package-lock.json` for npm dependencies and `inputGuardAgent/lib/classifier-models.json` for the MiniLM and CLIP revisions and files.
 
 ## Security Monitor image
 

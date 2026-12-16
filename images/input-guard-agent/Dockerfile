@@ -15,11 +15,11 @@ RUN apt-get update \
 COPY --from=clamav-build /usr/bin/clamscan /usr/bin/clamscan
 COPY --from=clamav-build /usr/share/doc/clamav/copyright /usr/share/doc/clamav/copyright
 COPY --from=clamav-build /var/lib/clamav/ /var/lib/clamav/
-COPY package.json package-lock.json /opt/security-firewall/
-RUN npm ci --prefix /opt/security-firewall --ignore-scripts && npm cache clean --force
-COPY lib/classifier-models.json /tmp/security-firewall-models/lib/
-COPY scripts/install-models.mjs /tmp/security-firewall-models/scripts/
-RUN node /tmp/security-firewall-models/scripts/install-models.mjs /opt/security-firewall/models \
-    && rm -rf /tmp/security-firewall-models
-COPY lib/ /opt/security-firewall/inspector/
+COPY package.json package-lock.json /opt/input-guard/
+RUN npm ci --prefix /opt/input-guard --ignore-scripts && npm cache clean --force
+COPY lib/classifier-models.json /tmp/input-guard-models/lib/
+COPY scripts/install-models.mjs /tmp/input-guard-models/scripts/
+RUN node /tmp/input-guard-models/scripts/install-models.mjs /opt/input-guard/models \
+    && rm -rf /tmp/input-guard-models
+COPY lib/ /opt/input-guard/inspector/
 USER 1000:1000

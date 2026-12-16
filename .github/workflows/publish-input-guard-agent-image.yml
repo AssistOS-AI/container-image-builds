@@ -1,10 +1,15 @@
-name: Publish Security Firewall Agent image
+name: Publish Input Guard Agent image
 
 on:
   workflow_dispatch:
     inputs:
       promote_runtime:
         description: Promote the recorded QA image to latest and runtime without rebuilding
+        required: true
+        default: false
+        type: boolean
+      bootstrap_runtime:
+        description: Allow first promotion only when both aliases are absent
         required: true
         default: false
         type: boolean
@@ -18,11 +23,11 @@ permissions:
   actions: read
 
 concurrency:
-  group: publish-security-firewall-agent-image
+  group: publish-input-guard-agent-image
   cancel-in-progress: false
 
 env:
-  IMAGE: docker.io/assistos/security-firewall-agent
+  IMAGE: docker.io/assistos/input-guard-agent
 
 jobs:
   publish:
@@ -44,7 +49,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Check out the firewall source
+      - name: Check out the input-guard source
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           repository: AssistOS-AI/AssistOSExplorer
@@ -58,10 +63,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test -f images/security-firewall-agent/Dockerfile
+          test -f images/input-guard-agent/Dockerfile
           test "$(git -C explorer-source rev-parse HEAD)" = "$SOURCE_COMMIT"
           test -z "$(git -C explorer-source status --porcelain=v1)"
-          node -e 'const manifest = require("./explorer-source/securityFirewallAgent/manifest.json"); if (manifest.container !== process.env.IMAGE + ":runtime") process.exit(1)'
+          node -e 'const manifest = require("./explorer-source/inputGuardAgent/manifest.json"); if (manifest.container !== process.env.IMAGE + ":runtime") process.exit(1)'
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
@@ -79,8 +84,8 @@ jobs:
         id: publish
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
-          context: explorer-source/securityFirewallAgent
-          file: images/security-firewall-agent/Dockerfile
+          context: explorer-source/inputGuardAgent
+          file: images/input-guard-agent/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ env.IMAGE }}:candidate-${{ github.run_id }}-${{ github.run_attempt }}
@@ -96,8 +101,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" > "$RUNNER_TEMP/firewall-index.json"
-          test "sha256:$(sha256sum "$RUNNER_TEMP/firewall-index.json" | cut -d ' ' -f1)" = "$DIGEST"
+          docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" > "$RUNNER_TEMP/input-guard-index.json"
+          test "sha256:$(sha256sum "$RUNNER_TEMP/input-guard-index.json" | cut -d ' ' -f1)" = "$DIGEST"
           node -e '
             const index = JSON.parse(require("node:fs").readFileSync(process.argv[1]));
             const assert = require("node:assert/strict");
@@ -105,7 +110,7 @@ jobs:
             assert.deepEqual(index.manifests.map(({platform}) => platform.os + "/" + platform.architecture).sort(), ["linux/amd64", "linux/arm64"]);
             for (const child of index.manifests) assert.match(child.digest, /^sha256:[0-9a-f]{64}$/);
             assert.notEqual(index.manifests[0].digest, index.manifests[1].digest);
-          ' "$RUNNER_TEMP/firewall-index.json"
+          ' "$RUNNER_TEMP/input-guard-index.json"
           printf "Candidate only: \`%s@%s\`. Runtime promotion is blocked pending per-child offline proofs.\n" "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
   prove:
@@ -146,22 +151,22 @@ jobs:
           docker pull --platform "linux/$ARCH" "$IMAGE@$child"
           test "$(docker image inspect "$IMAGE@$child" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$SOURCE_COMMIT"
           test "$(docker image inspect "$IMAGE@$child" --format '{{ index .Config.Labels "io.assistos.image-definitions.revision" }}')" = "$GITHUB_SHA"
-          (cd explorer-source/securityFirewallAgent && find lib tools -type f -exec sha256sum {} + | sort) > "$RUNNER_TEMP/proof-$ARCH.txt"
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --tmpfs /intake:rw,mode=1777 --mount "type=bind,src=$PWD/explorer-source/securityFirewallAgent,dst=/code,readonly" --mount "type=bind,src=$PWD/images/security-firewall-agent/verify-child.mjs,dst=/verify-child.mjs,readonly" --entrypoint /bin/sh "$IMAGE@$child" -ec '
+          (cd explorer-source/inputGuardAgent && find lib tools -type f -exec sha256sum {} + | sort) > "$RUNNER_TEMP/proof-$ARCH.txt"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --tmpfs /intake:rw,mode=1777 --mount "type=bind,src=$PWD/explorer-source/inputGuardAgent,dst=/code,readonly" --mount "type=bind,src=$PWD/images/input-guard-agent/verify-child.mjs,dst=/verify-child.mjs,readonly" --entrypoint /bin/sh "$IMAGE@$child" -ec '
             clamscan --version
             qpdf --version
             bwrap --version
-            test -s /opt/security-firewall/models/text/onnx/model_quantized.onnx
-            test -s /opt/security-firewall/models/image/onnx/model_quantized.onnx
+            test -s /opt/input-guard/models/text/onnx/model_quantized.onnx
+            test -s /opt/input-guard/models/image/onnx/model_quantized.onnx
             test -n "$(find /var/lib/clamav -type f -print -quit)"
-            test -s /opt/security-firewall/inspector/inspect.mjs
-            find /opt/security-firewall/models /var/lib/clamav /opt/security-firewall/inspector -type f -exec sha256sum {} + | sort
+            test -s /opt/input-guard/inspector/inspect.mjs
+            find /opt/input-guard/models /var/lib/clamav /opt/input-guard/inspector -type f -exec sha256sum {} + | sort
             node /verify-child.mjs
           ' >> "$RUNNER_TEMP/proof-$ARCH.txt"
           printf 'index=%s\nchild=%s\nsource=%s\ndefinitions=%s\n' "$INDEX_DIGEST" "$child" "$SOURCE_COMMIT" "$GITHUB_SHA" >> "$RUNNER_TEMP/proof-$ARCH.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: firewall-proof-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: input-guard-proof-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/proof-${{ matrix.arch }}.txt
           if-no-files-found: error
 
@@ -188,15 +193,18 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          node --test tests/security-firewall-promotion.test.mjs
-          node images/security-firewall-agent/verify-promotion.mjs evidence "$RUNNER_TEMP/firewall-promotion"
+          node --test tests/input-guard-promotion.test.mjs
+          node images/input-guard-agent/verify-promotion.mjs evidence "$RUNNER_TEMP/input-guard-promotion"
       - name: Verify the immutable image and capture previous tags
-        run: node images/security-firewall-agent/verify-promotion.mjs snapshot "$RUNNER_TEMP/firewall-promotion"
+        env:
+          BOOTSTRAP_RUNTIME: ${{ inputs.bootstrap_runtime }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: node images/input-guard-agent/verify-promotion.mjs snapshot "$RUNNER_TEMP/input-guard-promotion"
       - name: Preserve the recovery snapshot before any tag writes
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: firewall-before-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/firewall-promotion
+          name: input-guard-before-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/input-guard-promotion
           if-no-files-found: error
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
@@ -204,7 +212,10 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Refuse intervening changes to either alias
         id: preflight
-        run: node images/security-firewall-agent/verify-promotion.mjs before-write "$RUNNER_TEMP/firewall-promotion"
+        env:
+          BOOTSTRAP_RUNTIME: ${{ inputs.bootstrap_runtime }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: node images/input-guard-agent/verify-promotion.mjs before-write "$RUNNER_TEMP/input-guard-promotion"
       - name: Promote the same index to both aliases
         id: move
         env:
@@ -215,10 +226,10 @@ jobs:
           docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:runtime" "$IMAGE@$DIGEST"
       - name: Check both tags even after an interrupted promotion
         if: ${{ always() && (steps.move.outcome == 'success' || steps.move.outcome == 'failure' || steps.move.outcome == 'cancelled') }}
-        run: node images/security-firewall-agent/verify-promotion.mjs verify-tags "$RUNNER_TEMP/firewall-promotion"
+        run: node images/input-guard-agent/verify-promotion.mjs verify-tags "$RUNNER_TEMP/input-guard-promotion"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ always() && steps.preflight.outcome == 'success' }}
         with:
-          name: firewall-promotion-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/firewall-promotion
+          name: input-guard-promotion-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/input-guard-promotion
           if-no-files-found: error
