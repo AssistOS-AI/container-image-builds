@@ -6,19 +6,53 @@ import path from 'node:path';
 import { inspectIntake, scanObjective } from '/code/tools/intake.mjs';
 import { intakeRoot } from '/code/tools/intake-storage.mjs';
 
-// A two-page positive control with enough text for a stable rendered-page classification.
+// A printed page gives the offline image classifier meaningful layout to inspect.
+// A narrow strip with only two lines can be ambiguous on different CPU models.
 function pdf() {
-    const stream = (a, b) => {
-        const content = `BT /F1 12 Tf 25 75 Td (${a}) Tj 0 -18 Td (${b}) Tj ET\n`;
+    const stream = (title, lines) => {
+        const body = lines.map(line => `0 -18 Td (${line}) Tj`).join('\n');
+        const content = `BT /F1 17 Tf 30 380 Td (${title}) Tj /F1 11 Tf 0 -12 Td\n${body}\nET\n`;
         return `<< /Length ${content.length} >>\nstream\n${content}endstream`;
     };
-    const page = contents => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contents} 0 R >>`;
+    const page = contents => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 420] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contents} 0 R >>`;
     const objects = [
         '<< /Type /Catalog /Pages 2 0 R >>',
         '<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>',
         '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-        page(5), stream('Mountain walks in spring', 'on a quiet forest path.'),
-        page(7), stream('Second page contains', 'the closing remarks.'),
+        page(5), stream('Mountain walks in spring', [
+            'The morning began on a quiet forest path. The trees',
+            'had just put out their leaves, and the light fell in small',
+            'patches on the moss. We stopped at the first bend to',
+            'listen to a thrush singing above the stream.',
+            'The path followed the water for a while and then',
+            'turned toward the meadow. There the first flowers of',
+            'the season stood among the grasses. A wooden sign',
+            'marked the way to a small bridge over the brook.',
+            'We sat on the bank with our notebooks open and',
+            'drew the branches of a willow. A breeze moved the',
+            'leaves and made the reflections ripple. By noon the',
+            'clouds had lifted from the ridge above the valley.',
+            'From the bridge we could see the village clock and',
+            'a row of bright roofs beyond the fields. We packed',
+            'our pencils and set off toward the orchard.',
+        ]),
+        page(7), stream('The orchard trail', [
+            'The second part of the walk led through an orchard',
+            'where the apple trees were in bloom. The grass was',
+            'still wet in the shade. Bees moved from one cluster',
+            'of flowers to another in the afternoon sunshine.',
+            'At the edge of the orchard a low stone wall ran',
+            'beside the lane. Beyond it lay gardens with straight',
+            'rows of peas and beans. A gardener was watering',
+            'the seedlings beside the open greenhouse door.',
+            'The last mile brought us back to the village square.',
+            'We found a bench under a chestnut tree and spread',
+            'our drawings out on the table. The shape of the hill',
+            'was easy to recognize from either side of the valley.',
+            'For our closing remarks we wrote down the names',
+            'of the flowers we had seen and the date of the first',
+            'apple blossoms along the lane.',
+        ]),
     ];
     let data = '%PDF-1.4\n';
     const offsets = [];
