@@ -6,9 +6,8 @@ FROM docker.io/assistos/ploinky-node@sha256:accd925fcbf460c1f4c7a5cd9e2d46539c61
 USER root
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bubblewrap ca-certificates chromium espeak-ng ffmpeg fonts-dejavu-core fonts-liberation \
-    ghostscript git libreoffice-writer poppler-utils python3 python3-dev python3-venv \
-    qpdf libsndfile1 build-essential sox \
+    bubblewrap ca-certificates chromium ffmpeg fonts-dejavu-core fonts-liberation \
+    ghostscript git libreoffice-writer poppler-utils python3 qpdf \
     && rm -rf /var/lib/apt/lists/*
 COPY skills/ /opt/scriptahub/runtime/skills/
 COPY scriptahubAgent/deployment/ /opt/scriptahub/runtime/

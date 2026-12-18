@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "https://github.com/Axiologic/ScriptaHubAgent.git",
-  "revision": "006d894cdadc8e05139fa91d6b353bdb7039d77e",
+  "revision": "dc862e5a09bfde615d1d31c7c710a5145b6263fa",
   "image": "docker.io/assistos/scriptahub-assets",
   "platforms": [
     "linux/amd64",

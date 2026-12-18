@@ -22,6 +22,7 @@ test('ScriptaHub agent builds a verified hosted runtime from the locked source',
     assert.ok(verify >= 0 && copy > verify);
     assert.match(dockerfile.slice(verify, copy), /--exact/);
     assert.match(dockerfile, /prepare-skills.mjs/);
+    assert.doesNotMatch(dockerfile, /espeak|festival|piper|kokoro|qwen|\bsox\b|libsndfile|python3-venv/i, 'the Dockerfile asks for no speech engine or speech-only package');
     assert.match(dockerfile, /USER 1000:1000\nRUN node .*verify-skills.mjs/);
     assert.match(workflow, /context: source/);
     assert.match(workflow, /Source lock predates hosted processing protocol/);
@@ -115,6 +116,7 @@ test('ScriptaHub assets image is built from digest-pinned stages, verifies its t
     // The published image is nothing but the verified tree, and it depends on the verifying stage.
     const finalStage = assetsDockerfile.slice(assetsDockerfile.lastIndexOf('FROM scratch'));
     assert.equal(finalStage.trim(), 'FROM scratch\nCOPY --from=fetch /assets/ /assets/');
+    assert.doesNotMatch(assetsDockerfile, /piper|kokoro|qwen|theatrical-audio/i, 'the assets image takes no voice model');
     assert.doesNotMatch(fetchRun, /\b(?:apt-get|npm|pip)\b/, 'the fetch stage installs no package manager content');
 });
 

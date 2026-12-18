@@ -198,9 +198,9 @@ emulated multiplatform builds required. No npm or Python dependency is added.
 
 ## ScriptaHub processing runtime
 
-The agent image extends the pinned Debian `ploinky-node` base with Bubblewrap, Chromium, LibreOffice Writer, QPDF, Poppler, Ghostscript, FFmpeg, SoX, espeak-ng, libsndfile, fonts and Python 3 with build tools. ScriptaHubAgent owns the skill sources, lockfiles and preparation and verification scripts. Preparation installs their npm and Python dependencies, including CPU Kokoro, Qwen and Piper environments. Provider credentials are not image inputs.
+The agent image extends the pinned Debian `ploinky-node` base with Bubblewrap, Chromium, LibreOffice Writer, QPDF, Poppler, Ghostscript, FFmpeg, fonts and Python 3. It installs no speech engine, voice model or speech runtime; Debian's FFmpeg in the base image links the small `flite` synthesiser library, which no ScriptaHub command uses. ScriptaHubAgent owns the skill sources, lockfiles and preparation and verification scripts. Preparation installs their npm dependencies. The publication proof fails if Piper, Qwen, Kokoro or eSpeak is present or speech generation is not refused. Provider credentials are not image inputs.
 
-The independent `scriptahub-assets` image contains the pinned Docling models, native engine and notices, Eigen archive and audio models. Its lock records the native builder, model source and fetch base; committed inventories specify the size and SHA-256 of each file. The agent build verifies the complete assets tree against its own source inventories before copying and preparing it. Offline runtime and sandbox acceptance remain separate from the assets proof.
+The independent `scriptahub-assets` image contains the pinned Docling models, native engine and notices, and Eigen archive. Its lock records the native builder, model source and fetch base; committed inventories specify the size and SHA-256 of each file. The agent build verifies the complete assets tree against its own source inventories before copying and preparing it. Offline runtime and sandbox acceptance remain separate from the assets proof.
 
 ## ScriptaHub publication workflow
 
